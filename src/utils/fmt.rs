@@ -5,7 +5,9 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use chrono::prelude::*;
+use jiff::Timestamp;
+use jiff::fmt::strtime::{BrokenDownTime, Config, PosixCustom};
+use jiff::tz::TimeZone;
 use remotefs::fs::UnixPexClass;
 use tuirealm::ratatui::style::Color;
 use unicode_width::UnicodeWidthStr;
@@ -29,10 +31,51 @@ pub fn fmt_pex(pex: UnixPexClass) -> String {
     )
 }
 
-/// Format a `Instant` into a time string
+/// Formats a [`SystemTime`] in the system time zone.
+///
+/// `fmt` uses strftime-style specifiers. Returns an empty string when either
+/// the time or the format is invalid.
 pub fn fmt_time(time: SystemTime, fmt: &str) -> String {
-    let datetime: DateTime<Local> = time.into();
-    format!("{}", datetime.format(fmt))
+    fmt_time_in(time, fmt, TimeZone::system())
+}
+
+/// Formats a [`SystemTime`] in the time zone `tz`, as [`fmt_time`] does.
+fn fmt_time_in(time: SystemTime, fmt: &str, tz: TimeZone) -> String {
+    // The POSIX locale gives the conventional output for `%c`, `%x` and `%r`.
+    let config = Config::new().custom(PosixCustom::new());
+    Timestamp::try_from(time)
+        .and_then(|timestamp| {
+            BrokenDownTime::from(&timestamp.to_zoned_datetime(tz))
+                .to_string_with_config(&config, expand_specifiers(fmt))
+        })
+        .unwrap_or_else(|err| {
+            log::warn!("failed to format time with format {fmt:?}: {err}");
+            String::new()
+        })
+}
+
+/// Rewrites the specifiers whose meaning in user formats jiff does not share.
+///
+/// `%Z` stands for the numeric offset (jiff would print an abbreviation), while
+/// `%v` and `%+` are unknown to jiff.
+fn expand_specifiers(fmt: &str) -> String {
+    let mut expanded = String::with_capacity(fmt.len());
+    let mut chars = fmt.chars();
+    while let Some(c) = chars.next() {
+        expanded.push(c);
+        if c != '%' {
+            continue;
+        }
+        // Consuming the next character keeps `%%` from starting a specifier.
+        match chars.next() {
+            Some('Z') => expanded.push_str(":z"),
+            Some('v') => expanded.push_str("e-%b-%Y"),
+            Some('+') => expanded.push_str("Y-%m-%dT%H:%M:%S%.f%:z"),
+            Some(other) => expanded.push(other),
+            None => {}
+        }
+    }
+    expanded
 }
 
 /// Format duration as {secs}.{millis}
@@ -277,9 +320,71 @@ pub fn fmt_bytes(v: u64) -> String {
 #[cfg(test)]
 mod tests {
 
+    use jiff::tz::{self, TimeZone};
     use pretty_assertions::assert_eq;
 
     use super::*;
+
+    /// Thu 2021-03-04 05:06:07 UTC, as an offset from the Unix epoch.
+    const TEST_INSTANT: Duration = Duration::from_secs(1_614_834_367);
+
+    #[test]
+    fn test_utils_fmt_time_default_formats() {
+        let t = SystemTime::UNIX_EPOCH + TEST_INSTANT;
+        assert_eq!(
+            fmt_time_in(t, "%b %d %Y %H:%M", TimeZone::UTC),
+            "Mar 04 2021 05:06"
+        );
+        assert_eq!(
+            fmt_time_in(t, "%a %b %d %Y %H:%M", TimeZone::UTC),
+            "Thu Mar 04 2021 05:06"
+        );
+        assert_eq!(
+            fmt_time_in(t, "%b %d %Y %H:%M:%S", TimeZone::UTC),
+            "Mar 04 2021 05:06:07"
+        );
+    }
+
+    #[test]
+    fn test_utils_fmt_time_keeps_chrono_specifier_output() {
+        // Windows stores `SystemTime` in 100 ns ticks, so finer digits would be lost there.
+        let t = SystemTime::UNIX_EPOCH + TEST_INSTANT + Duration::from_nanos(123_456_700);
+        let tz = TimeZone::fixed(tz::offset(1));
+        let cases = [
+            ("%c", "Thu Mar  4 06:06:07 2021"),
+            ("%x", "03/04/21"),
+            ("%r", "06:06:07 AM"),
+            ("%v", " 4-Mar-2021"),
+            ("%+", "2021-03-04T06:06:07.1234567+01:00"),
+            ("%H %Z", "06 +01:00"),
+            // an escaped percent sign must not be taken for a specifier
+            ("%%Z %%v %%+", "%Z %v %+"),
+        ];
+        for (fmt, expected) in cases {
+            assert_eq!(fmt_time_in(t, fmt, tz.clone()), expected, "format {fmt}");
+        }
+    }
+
+    #[test]
+    fn test_utils_fmt_time_applies_time_zone() {
+        let t = SystemTime::UNIX_EPOCH + TEST_INSTANT;
+        assert_eq!(
+            fmt_time_in(t, "%Y-%m-%d %H:%M", TimeZone::fixed(tz::offset(-6))),
+            "2021-03-03 23:06"
+        );
+    }
+
+    #[test]
+    fn test_utils_fmt_time_before_epoch() {
+        let t = SystemTime::UNIX_EPOCH - Duration::from_secs(86_400);
+        assert_eq!(fmt_time_in(t, "%Y-%m-%d", TimeZone::UTC), "1969-12-31");
+    }
+
+    #[test]
+    fn test_utils_fmt_time_invalid_format_does_not_panic() {
+        let t = SystemTime::UNIX_EPOCH + TEST_INSTANT;
+        assert_eq!(fmt_time_in(t, "%Y %", TimeZone::UTC), "");
+    }
 
     #[test]
     fn test_utils_fmt_pex() {

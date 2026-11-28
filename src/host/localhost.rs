@@ -3,13 +3,12 @@
 //! Implements the host bridge abstraction directly against the local
 //! filesystem.
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, FileTimes, OpenOptions};
 use std::io::Write;
 #[cfg(posix)]
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
-use filetime::FileTime;
 use remotefs::File;
 use remotefs::fs::{FileType, Metadata, UnixPex};
 
@@ -401,15 +400,16 @@ impl HostBridge for Localhost {
 
     fn setstat(&mut self, path: &Path, metadata: &Metadata) -> HostResult<()> {
         debug!("Setting stat for file at {}", path.display());
-        if let Some(mtime) = metadata.modified {
-            let mtime = FileTime::from_system_time(mtime);
-            debug!("setting mtime {:?}", mtime);
-            filetime::set_file_mtime(path, mtime)
-                .map_err(|e| HostError::new(HostErrorType::FileNotAccessible, Some(e), path))?;
-        }
-        if let Some(atime) = metadata.accessed {
-            let atime = FileTime::from_system_time(atime);
-            filetime::set_file_atime(path, atime)
+        if metadata.modified.is_some() || metadata.accessed.is_some() {
+            let mut times = FileTimes::new();
+            if let Some(mtime) = metadata.modified {
+                debug!("setting mtime {mtime:?}");
+                times = times.set_modified(mtime);
+            }
+            if let Some(atime) = metadata.accessed {
+                times = times.set_accessed(atime);
+            }
+            fs::set_times(path, times)
                 .map_err(|e| HostError::new(HostErrorType::FileNotAccessible, Some(e), path))?;
         }
         #[cfg(posix)]

@@ -59,10 +59,7 @@ impl FileTransferActivity {
                 LogLevel::Info => "INFO",
             };
             table
-                .add_col(SpanStatic::from(format!(
-                    "{}",
-                    record.time.format("%Y-%m-%dT%H:%M:%S%Z")
-                )))
+                .add_col(SpanStatic::from(record.fmt_time()))
                 .add_col(SpanStatic::from(" ["))
                 .add_col(SpanStatic::raw(format!("{level_label:5}")).fg(fg))
                 .add_col(SpanStatic::from("]: "))
@@ -73,5 +70,31 @@ impl FileTransferActivity {
             Attribute::Content,
             AttrValue::Table(table.build()),
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::Timestamp;
+    use jiff::tz::{self, TimeZone};
+    use pretty_assertions::assert_eq;
+
+    use super::{LogLevel, LogRecord};
+
+    #[test]
+    fn test_log_record_fmt_time() {
+        let ts = Timestamp::from_second(1_614_834_367).unwrap();
+        let utc = LogRecord {
+            time: ts.to_zoned_datetime(TimeZone::UTC),
+            level: LogLevel::Info,
+            msg: String::new(),
+        };
+        assert_eq!(utc.fmt_time(), "2021-03-04T05:06:07+00:00");
+        let cet = LogRecord {
+            time: ts.to_zoned_datetime(TimeZone::fixed(tz::offset(1))),
+            level: LogLevel::Info,
+            msg: String::new(),
+        };
+        assert_eq!(cet.fmt_time(), "2021-03-04T06:06:07+01:00");
     }
 }

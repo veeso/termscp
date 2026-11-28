@@ -15,14 +15,11 @@ feature-depth = 1
 db-urls = ["https://github.com/rustsec/advisory-db"]
 yanked = "deny"
 unmaintained = "all"
-# These are temporary, reachable transitive-risk acceptances owned by the
-# termscp maintainers. Review or remove every exception by 2026-12-31. The
-# upgrade target is a remotefs/self_update release line that accepts each fixed
-# dependency version; until then, connections to untrusted endpoints remain an
-# acknowledged denial-of-service and certificate-validation risk.
+# These are temporary transitive-dependency acceptances owned by the termscp
+# maintainers. Review or remove every exception by 2026-12-31.
 ignore = [
-  # The SSH stack requires RSA, for which RustSec reports no safe upgrade.
-  { id = "RUSTSEC-2023-0071", reason = "owner: termscp maintainers; review by 2026-12-31; replace RSA dependency when upstream fix exists" },
+  # chrono is only pulled in by russh-util, for WebAssembly targets that termscp does not ship.
+  { id = "RUSTSEC-2026-0543", reason = "owner: termscp maintainers; review by 2026-12-31; remove once russh-util drops chrono" },
 ]
 
 [licenses]
@@ -44,9 +41,8 @@ allow = [
 ]
 confidence-threshold = 0.8
 exceptions = [
-  # The WebDAV backend currently depends on rustydav, which declares GPL-3.0.
-  # Keep this exception crate-scoped so no other GPL dependency is admitted.
-  { allow = ["GPL-3.0"], crate = "rustydav" },
+  # Build-time only dependency of the Kubernetes backend's JSONPath parser, via psm.
+  { allow = ["Apache-2.0 WITH LLVM-exception"], crate = "ar_archive_writer" },
 ]
 
 [licenses.private]
