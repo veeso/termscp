@@ -347,14 +347,15 @@ mod tests {
 
     #[test]
     fn test_utils_fmt_time_keeps_chrono_specifier_output() {
-        let t = SystemTime::UNIX_EPOCH + TEST_INSTANT + Duration::from_nanos(123_456_789);
+        // Windows stores `SystemTime` in 100 ns ticks, so finer digits would be lost there.
+        let t = SystemTime::UNIX_EPOCH + TEST_INSTANT + Duration::from_nanos(123_456_700);
         let tz = TimeZone::fixed(tz::offset(1));
         let cases = [
             ("%c", "Thu Mar  4 06:06:07 2021"),
             ("%x", "03/04/21"),
             ("%r", "06:06:07 AM"),
             ("%v", " 4-Mar-2021"),
-            ("%+", "2021-03-04T06:06:07.123456789+01:00"),
+            ("%+", "2021-03-04T06:06:07.1234567+01:00"),
             ("%H %Z", "06 +01:00"),
             // an escaped percent sign must not be taken for a specifier
             ("%%Z %%v %%+", "%Z %v %+"),
