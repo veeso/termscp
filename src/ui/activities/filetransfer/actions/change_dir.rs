@@ -16,6 +16,16 @@ pub(crate) enum SyncBrowsingDestination {
     PreviousDir,
 }
 
+/// Name of the directory to show to the user for `path`.
+///
+/// A root path (e.g. `/`) has no file name, so the whole path is used instead.
+fn dir_display_name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .to_string()
+}
+
 impl FileTransferActivity {
     /// Enter a directory from entry, dispatching via the active tab's pane.
     pub(crate) fn action_enter_dir(&mut self, dir: File) {
@@ -99,10 +109,7 @@ impl FileTransferActivity {
                 }
             }
         };
-        let name = path
-            .file_name()
-            .map(|x| x.to_string_lossy().to_string())
-            .unwrap();
+        let name = dir_display_name(path.as_path());
         // If file doesn't exist, ask whether to create directory
         if !exists {
             trace!("Directory doesn't exist; asking to user if I should create it");
@@ -187,5 +194,25 @@ impl FileTransferActivity {
             }
             SyncBrowsingDestination::Path(p) => Some(PathBuf::from(p.as_str())),
         }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+
+    #[test]
+    fn should_get_dir_display_name() {
+        assert_eq!(dir_display_name(Path::new("/home/user")), "user");
+        assert_eq!(dir_display_name(Path::new("/foo")), "foo");
+    }
+
+    #[test]
+    fn should_not_panic_getting_display_name_of_root() {
+        // parent of a depth-1 directory when syncing browsing upwards (#467)
+        let root = Path::new("/foo").parent().unwrap();
+        assert_eq!(dir_display_name(root), "/");
     }
 }
