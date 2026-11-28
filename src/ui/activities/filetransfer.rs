@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 // Includes
-use chrono::{DateTime, Local};
+use jiff::ZonedDateTime;
 use lib::browser;
 use lib::browser::{Browser, FileExplorerTab};
 use lib::pane::Pane;
@@ -214,7 +214,7 @@ enum LogLevel {
 
 /// Log record entry
 struct LogRecord {
-    pub time: DateTime<Local>,
+    pub time: ZonedDateTime,
     pub level: LogLevel,
     pub msg: String,
 }
@@ -223,10 +223,15 @@ impl LogRecord {
     /// Instantiates a new LogRecord
     pub fn new(level: LogLevel, msg: String) -> LogRecord {
         LogRecord {
-            time: Local::now(),
+            time: ZonedDateTime::now(),
             level,
             msg,
         }
+    }
+
+    /// Formats the record time as `%Y-%m-%dT%H:%M:%S%:z`, e.g. `2021-03-04T05:06:07+01:00`.
+    pub fn fmt_time(&self) -> String {
+        self.time.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string()
     }
 }
 
