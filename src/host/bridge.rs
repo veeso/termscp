@@ -174,8 +174,11 @@ pub trait HostBridge {
     /// Execute a command on localhost
     fn exec(&mut self, cmd: &str) -> HostResult<String>;
 
-    /// Create a symlink from src to dst
-    fn symlink(&mut self, src: &Path, dst: &Path) -> HostResult<()>;
+    /// Create a symlink at `path` pointing to `target`.
+    ///
+    /// `path` is resolved against the working directory, while `target` is stored exactly as given:
+    /// it may be absolute or relative (relative to the directory containing the link) and it doesn't need to exist.
+    fn symlink(&mut self, path: &Path, target: &Path) -> HostResult<()>;
 
     /// Change file mode to file, according to UNIX permissions
     fn chmod(&mut self, path: &Path, pex: UnixPex) -> HostResult<()>;

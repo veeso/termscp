@@ -1,6 +1,7 @@
 use remotefs::File;
 
 use super::{FileTransferActivity, LogLevel};
+use crate::utils::path;
 
 fn aggregate_sizes(sizes: impl IntoIterator<Item = Option<u64>>) -> Option<u64> {
     sizes
@@ -35,14 +36,15 @@ impl FileTransferActivity {
 
     fn get_file_size(&mut self, file: File) -> Option<u64> {
         if let Some(symlink) = &file.metadata().symlink {
-            match self.browser.fs_pane_mut().fs.stat(symlink) {
+            let target = path::resolve_symlink_target(file.path(), symlink);
+            match self.browser.fs_pane_mut().fs.stat(target.as_path()) {
                 Ok(stat) => stat.metadata().size,
                 Err(err) => {
                     self.log(
                         LogLevel::Error,
                         format!(
                             "Failed to stat symlink target {path}: {err}",
-                            path = symlink.display(),
+                            path = target.display(),
                         ),
                     );
                     None

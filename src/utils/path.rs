@@ -97,6 +97,23 @@ where
     }
 }
 
+/// Resolve the target of the symlink at `link` into a path that can be looked up directly.
+///
+/// An absolute target is returned as is, while a relative one is resolved against the directory containing the link
+/// (and not against the current working directory), as the OS does.
+///
+/// ```rust
+/// assert_eq!(resolve_symlink_target(Path::new("/home/omar/link"), Path::new("../docs")).as_path(), Path::new("/home/docs"));
+/// assert_eq!(resolve_symlink_target(Path::new("/home/omar/link"), Path::new("/tmp")).as_path(), Path::new("/tmp"));
+/// ```
+pub fn resolve_symlink_target(link: &Path, target: &Path) -> PathBuf {
+    if target.is_absolute() || remotefs::path::ensure_absolute(target).is_ok() {
+        target.to_path_buf()
+    } else {
+        absolutize(link.parent().unwrap_or(Path::new("/")), target)
+    }
+}
+
 /// Returns whether `p` is child (direct/indirect) of ancestor `ancestor`
 pub fn is_child_of<P: AsRef<Path>>(p: P, ancestor: P) -> bool {
     p.as_ref().ancestors().any(|x| x == ancestor.as_ref())
@@ -106,6 +123,30 @@ pub fn is_child_of<P: AsRef<Path>>(p: P, ancestor: P) -> bool {
 mod test {
 
     use super::*;
+
+    #[test]
+    fn resolves_symlink_targets_from_the_link_directory() {
+        let link = Path::new("/home/omar/projects/link");
+        // relative targets are looked up from the folder of the link
+        assert_eq!(
+            resolve_symlink_target(link, Path::new("other")),
+            Path::new("/home/omar/projects/other")
+        );
+        assert_eq!(
+            resolve_symlink_target(link, Path::new("../other/./dir")),
+            Path::new("/home/omar/other/dir")
+        );
+        // absolute targets are left untouched
+        assert_eq!(
+            resolve_symlink_target(link, Path::new("/srv/../data")),
+            Path::new("/srv/../data")
+        );
+        // never climbs above the root
+        assert_eq!(
+            resolve_symlink_target(Path::new("/link"), Path::new("../../x")),
+            Path::new("/x")
+        );
+    }
 
     #[test]
     fn absolutize_path() {

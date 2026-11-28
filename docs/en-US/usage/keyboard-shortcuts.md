@@ -25,7 +25,7 @@ The following keys are available in the file explorer. Press `<H|F1>` at any tim
 | `<G>`          | Go to the supplied path                                                |
 | `<H\|F1>`      | Show the help                                                          |
 | `<I>`          | Show information about the selected file or directory                  |
-| `<K>`          | Create a symlink pointing to the currently selected entry              |
+| `<K>`          | Create a symlink (the target can be absolute or relative)              |
 | `<L>`          | Reload the current directory's content, or clear the current selection |
 | `<M>`          | Select a file                                                          |
 | `<N>`          | Create a new file with the provided name                               |

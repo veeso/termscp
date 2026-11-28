@@ -59,10 +59,10 @@ impl FileTransferActivity {
                 // Reload files
                 self.update_browser_file_list()
             }
-            TransferMsg::CreateSymlink(name) => {
+            TransferMsg::CreateSymlink(name, target) => {
                 self.umount_symlink();
                 self.mount_blocking_wait("Creating symlink…");
-                self.action_symlink(name);
+                self.action_symlink(name, target);
                 self.umount_wait();
                 // Reload files
                 self.update_browser_file_list()

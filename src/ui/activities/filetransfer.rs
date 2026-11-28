@@ -116,7 +116,8 @@ enum TransferMsg {
     AbortTransfer,
     Chmod(remotefs::fs::UnixPex),
     CopyFileTo(String),
-    CreateSymlink(String),
+    /// Create a symlink with the given name pointing to the given target
+    CreateSymlink(String, String),
     DeleteFile,
     EnterDirectory,
     ExecuteCmd(String),

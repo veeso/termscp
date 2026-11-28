@@ -77,7 +77,7 @@ impl KeybindingsPopup {
                         .add_row()
                         .add_col(SpanStatic::raw("<K>").bold().fg(key_color))
                         .add_col(SpanStatic::from(
-                            "               Create symlink pointing to the current selected entry",
+                            "               Create symlink (target can be absolute or relative)",
                         ))
                         .add_row()
                         .add_col(SpanStatic::raw("<L>").bold().fg(key_color))

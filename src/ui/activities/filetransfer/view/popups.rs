@@ -585,9 +585,13 @@ impl FileTransferActivity {
 
     pub(in crate::ui::activities::filetransfer) fn mount_symlink(&mut self) {
         let input_color = self.theme().misc_input_dialog;
+        let default_target = self
+            .get_selected_file()
+            .map(|entry| entry.path().to_string_lossy().into_owned())
+            .unwrap_or_default();
         ui_result(self.app.remount(
             Id::SymlinkPopup,
-            Box::new(components::SymlinkPopup::new(input_color)),
+            Box::new(components::SymlinkPopup::new(input_color, default_target)),
             vec![],
         ));
         ui_result(self.app.active(&Id::SymlinkPopup));

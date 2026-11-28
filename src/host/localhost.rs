@@ -467,21 +467,21 @@ impl HostBridge for Localhost {
     }
 
     #[cfg(posix)]
-    fn symlink(&mut self, src: &Path, dst: &Path) -> HostResult<()> {
-        let src = self.to_path(src);
-        std::os::unix::fs::symlink(dst, src.as_path()).map_err(|e| {
+    fn symlink(&mut self, path: &Path, target: &Path) -> HostResult<()> {
+        let path = self.to_path(path);
+        std::os::unix::fs::symlink(target, path.as_path()).map_err(|e| {
             error!(
                 "Failed to create symlink at {} pointing at {}: {}",
-                src.display(),
-                dst.display(),
+                path.display(),
+                target.display(),
                 e
             );
-            HostError::new(HostErrorType::CouldNotCreateFile, Some(e), src.as_path())
+            HostError::new(HostErrorType::CouldNotCreateFile, Some(e), path.as_path())
         })
     }
 
     #[cfg(win)]
-    fn symlink(&mut self, _src: &Path, _dst: &Path) -> HostResult<()> {
+    fn symlink(&mut self, _path: &Path, _target: &Path) -> HostResult<()> {
         warn!("Cannot create symlink on Windows");
 
         Err(HostError::from(HostErrorType::NotImplemented))
@@ -800,6 +800,44 @@ mod tests {
         } else {
             assert!(file_1.metadata.symlink.is_none());
         }
+    }
+
+    #[cfg(posix)]
+    #[test]
+    fn test_host_localhost_creates_symlinks_with_target_as_given() {
+        let tmpdir: tempfile::TempDir = tempfile::TempDir::new().unwrap();
+        let root = tmpdir.path();
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::create_dir_all(root.join("other")).unwrap();
+        let mut host: Localhost = Localhost::new(PathBuf::from(root)).ok().unwrap();
+
+        // relative target, pointing to a sibling folder of the link folder
+        host.symlink(Path::new("sub/rel"), Path::new("../other"))
+            .unwrap();
+        assert_eq!(
+            std::fs::read_link(root.join("sub/rel")).unwrap(),
+            PathBuf::from("../other")
+        );
+        // absolute target
+        let absolute = root.join("other");
+        host.symlink(Path::new("abs"), absolute.as_path()).unwrap();
+        assert_eq!(std::fs::read_link(root.join("abs")).unwrap(), absolute);
+        // target which doesn't exist (yet)
+        host.symlink(Path::new("dangling"), Path::new("missing/later"))
+            .unwrap();
+        assert_eq!(
+            std::fs::read_link(root.join("dangling")).unwrap(),
+            PathBuf::from("missing/later")
+        );
+
+        // the relative link is resolved from the folder of the link, not from the working directory
+        let link = host.stat(Path::new("sub/rel")).unwrap();
+        let target = crate::utils::path::resolve_symlink_target(
+            link.path(),
+            link.metadata().symlink.as_ref().unwrap(),
+        );
+        assert_eq!(target, root.join("other"));
+        assert!(host.stat(target.as_path()).unwrap().is_dir());
     }
 
     #[test]

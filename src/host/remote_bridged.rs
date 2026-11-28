@@ -214,11 +214,11 @@ impl HostBridge for RemoteBridged {
             .map_err(HostError::from)
     }
 
-    fn symlink(&mut self, src: &Path, dst: &Path) -> HostResult<()> {
-        debug!("Creating symlink from {:?} to {:?}", src, dst);
-        let path = resolve_remote_path(&self.wrkdir, src)?;
-        let target = resolve_remote_path(&self.wrkdir, dst)?;
-        self.remote.symlink(&path, &target).map_err(HostError::from)
+    fn symlink(&mut self, path: &Path, target: &Path) -> HostResult<()> {
+        debug!("Creating symlink at {:?} pointing to {:?}", path, target);
+        let path = resolve_remote_path(&self.wrkdir, path)?;
+        // the target is stored as given: it can be relative to the link and doesn't have to exist
+        self.remote.symlink(&path, target).map_err(HostError::from)
     }
 
     fn chmod(&mut self, path: &Path, pex: UnixPex) -> HostResult<()> {
@@ -338,6 +338,115 @@ mod test {
     use remotefs::fs::{FileType, Metadata, UnixPex};
 
     use super::*;
+
+    /// Remote fs which only records the symlinks created through it
+    #[derive(Default, Clone)]
+    struct SymlinkRecorder {
+        links: std::sync::Arc<std::sync::Mutex<Vec<(PathBuf, PathBuf)>>>,
+    }
+
+    impl RemoteFs for SymlinkRecorder {
+        fn connect(&mut self) -> remotefs::RemoteResult<()> {
+            Ok(())
+        }
+        fn disconnect(&mut self) -> remotefs::RemoteResult<()> {
+            Ok(())
+        }
+        fn is_connected(&self) -> bool {
+            true
+        }
+        fn capabilities(&self) -> Capabilities {
+            Capabilities::default()
+        }
+        fn list_dir(&self, _: &Path) -> remotefs::RemoteResult<Vec<File>> {
+            unimplemented!()
+        }
+        fn stat(&self, _: &Path) -> remotefs::RemoteResult<File> {
+            unimplemented!()
+        }
+        fn exists(&self, _: &Path) -> remotefs::RemoteResult<bool> {
+            unimplemented!()
+        }
+        fn set_metadata(&self, _: &Path, _: &SetMetadata) -> remotefs::RemoteResult<()> {
+            unimplemented!()
+        }
+        fn create_dir(&self, _: &Path, _: Option<UnixPex>) -> remotefs::RemoteResult<()> {
+            unimplemented!()
+        }
+        fn remove_file(&self, _: &Path) -> remotefs::RemoteResult<()> {
+            unimplemented!()
+        }
+        fn remove_dir(&self, _: &Path) -> remotefs::RemoteResult<()> {
+            unimplemented!()
+        }
+        fn rename(&self, _: &Path, _: &Path) -> remotefs::RemoteResult<()> {
+            unimplemented!()
+        }
+        fn copy(&self, _: &Path, _: &Path) -> remotefs::RemoteResult<()> {
+            unimplemented!()
+        }
+        fn symlink(&self, path: &Path, target: &Path) -> remotefs::RemoteResult<()> {
+            self.links
+                .lock()
+                .unwrap()
+                .push((path.to_path_buf(), target.to_path_buf()));
+            Ok(())
+        }
+        fn open(
+            &self,
+            _: &Path,
+            _: &ReadOptions,
+        ) -> remotefs::RemoteResult<remotefs::fs::ReadStream> {
+            unimplemented!()
+        }
+        fn create(
+            &self,
+            _: &Path,
+            _: &WriteOptions,
+        ) -> remotefs::RemoteResult<remotefs::fs::WriteStream> {
+            unimplemented!()
+        }
+        fn append(
+            &self,
+            _: &Path,
+            _: &WriteOptions,
+        ) -> remotefs::RemoteResult<remotefs::fs::WriteStream> {
+            unimplemented!()
+        }
+        fn exec(&self, _: &str) -> remotefs::RemoteResult<remotefs::fs::ExecOutput> {
+            unimplemented!()
+        }
+    }
+
+    #[test]
+    fn symlink_resolves_the_link_but_keeps_the_target_as_given() {
+        let recorder = SymlinkRecorder::default();
+        let mut host = RemoteBridged::from(Box::new(recorder.clone()) as Box<dyn RemoteFs>);
+        host.wrkdir = PathBuf::from("/home/user");
+
+        for (path, target) in [
+            ("docs/link", "../other"),
+            ("abs", "/srv/data"),
+            ("dangling", "missing/later"),
+        ] {
+            host.symlink(Path::new(path), Path::new(target)).unwrap();
+        }
+
+        assert_eq!(
+            *recorder.links.lock().unwrap(),
+            vec![
+                (
+                    PathBuf::from("/home/user/docs/link"),
+                    PathBuf::from("../other")
+                ),
+                (PathBuf::from("/home/user/abs"), PathBuf::from("/srv/data")),
+                (
+                    PathBuf::from("/home/user/dangling"),
+                    PathBuf::from("missing/later")
+                ),
+            ]
+        );
+    }
 
     fn file(path: &str, file_type: FileType) -> File {
         File::new(

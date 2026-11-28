@@ -4,6 +4,7 @@
 
 // locals
 use super::{File, FileTransferActivity};
+use crate::utils::path;
 
 enum SubmitAction {
     ChangeDir,
@@ -16,15 +17,16 @@ impl FileTransferActivity {
         let (action, entry) = if entry.is_dir() {
             (SubmitAction::ChangeDir, entry)
         } else if entry.metadata().symlink.is_some() {
-            // Stat symlink target via the active pane
+            // Stat symlink target via the active pane; a relative target is relative to the link folder
             let symlink = entry.metadata().symlink.as_ref().unwrap();
-            match self.browser.fs_pane_mut().fs.stat(symlink.as_path()) {
+            let target = path::resolve_symlink_target(entry.path(), symlink);
+            match self.browser.fs_pane_mut().fs.stat(target.as_path()) {
                 Ok(e) => (SubmitAction::ChangeDir, e),
                 Err(err) => {
                     warn!(
                         "Could not stat file pointed by {} ({}): {}",
                         entry.path().display(),
-                        symlink.display(),
+                        target.display(),
                         err
                     );
                     (SubmitAction::ChangeDir, entry)

@@ -8,38 +8,29 @@ use std::path::PathBuf;
 use super::{FileTransferActivity, LogLevel};
 
 impl FileTransferActivity {
-    /// Create a symlink for the currently selected file via the active tab's pane.
-    pub(crate) fn action_symlink(&mut self, name: String) {
-        let entry = if let Some(e) = self.get_selected_file() {
-            e
-        } else {
-            return;
-        };
+    /// Create a symlink named `name` pointing to `target` via the active tab's pane.
+    ///
+    /// The target is saved exactly as typed: it can be absolute, relative to the folder of the link
+    /// and it doesn't need to exist.
+    pub(crate) fn action_symlink(&mut self, name: String, target: String) {
         let link_path = PathBuf::from(name.as_str());
+        let target_path = PathBuf::from(target.as_str());
         match self
             .browser
             .fs_pane_mut()
             .fs
-            .symlink(link_path.as_path(), entry.path())
+            .symlink(link_path.as_path(), target_path.as_path())
         {
             Ok(_) => {
                 self.log(
                     LogLevel::Info,
-                    format!(
-                        "Created symlink at {}, pointing to {}",
-                        name,
-                        entry.path().display()
-                    ),
+                    format!("Created symlink at {name}, pointing to {target}"),
                 );
             }
             Err(err) => {
                 self.log_and_alert(
                     LogLevel::Error,
-                    format!(
-                        "Could not create symlink pointing to {}: {}",
-                        entry.path().display(),
-                        err
-                    ),
+                    format!("Could not create symlink pointing to {target}: {err}"),
                 );
             }
         }
