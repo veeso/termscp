@@ -6081,6 +6081,7 @@ dependencies = [
  "tui-realm-stdlib",
  "tui-term",
  "tuirealm",
+ "typed-path",
  "unicode-width",
  "uzers",
  "whoami",

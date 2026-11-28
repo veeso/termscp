@@ -15,6 +15,8 @@ use formatter::Formatter;
 // Ext
 use remotefs::fs::File;
 
+use crate::utils::path::join_path;
+
 bitflags! {
     /// ExplorerOpts are bit options which provides different behaviours to `FileExplorer`
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -163,11 +165,11 @@ impl FileExplorer {
     ///
     /// `dst` is the destination *directory*; each entry is enqueued with its own
     /// file name appended, so the stored destination is the full target path.
-    pub fn enqueue_all(&mut self, dst: &Path) {
+    pub fn enqueue_all(&mut self, dst: &Path, remote_dest: bool) {
         let files: Vec<_> = self.iter_files().map(|f| f.path.clone()).collect();
         for file in files {
             let dest = match file.file_name() {
-                Some(name) => dst.join(name),
+                Some(name) => join_path(dst, name, remote_dest),
                 None => dst.to_path_buf(),
             };
             self.enqueue(&file, &dest);
@@ -672,17 +674,17 @@ mod tests {
             make_fs_entry("b.txt", false),
         ]);
         // Enqueue all into a remote destination directory
-        explorer.enqueue_all(Path::new("/remote/dir"));
+        explorer.enqueue_all(Path::new("/remote/dir"), true);
         let queue = explorer.enqueued();
         assert_eq!(queue.len(), 2);
         // Destination must be the directory joined with the file name, not the directory alone
         assert_eq!(
-            queue.get(Path::new("a.txt")).unwrap(),
-            Path::new("/remote/dir/a.txt")
+            queue.get(Path::new("a.txt")).unwrap().as_os_str(),
+            "/remote/dir/a.txt"
         );
         assert_eq!(
-            queue.get(Path::new("b.txt")).unwrap(),
-            Path::new("/remote/dir/b.txt")
+            queue.get(Path::new("b.txt")).unwrap().as_os_str(),
+            "/remote/dir/b.txt"
         );
     }
 

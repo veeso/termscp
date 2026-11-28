@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{FileTransferActivity, LogLevel, Msg, SelectedFile, TransferMsg, UiMsg};
+use crate::utils::path::join_remote;
 
 impl FileTransferActivity {
     pub fn action_show_radio_watch(&mut self) {
@@ -124,8 +125,7 @@ impl FileTransferActivity {
                 .map_on_fswatcher(|w| w.watched(file.path()))
                 .unwrap_or(false);
             // mount dialog
-            let mut remote = self.remote().wrkdir.clone();
-            remote.push(file.name().as_str());
+            let remote = join_remote(&self.remote().wrkdir, file.name());
             Some((watched, file.path().to_path_buf(), remote))
         } else {
             None

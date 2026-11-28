@@ -15,6 +15,7 @@ use super::{
     TransferPayload, UiMsg,
 };
 use crate::explorer::FileExplorer;
+use crate::utils::path::join_path;
 
 // actions
 pub(crate) mod change_dir;
@@ -90,20 +91,32 @@ impl From<Option<&File>> for SelectedFile {
 ///
 /// Queued targets point to the folder shown when the files were marked. With a typed
 /// destination folder each entry goes to `dest_dir` under its own name instead.
+/// `remote_dest` tells whether `dest_dir` lives on a remote filesystem.
 pub(crate) fn retarget_queue(
     entries: Vec<(File, PathBuf)>,
     dest_dir: &Path,
+    remote_dest: bool,
 ) -> Vec<(File, PathBuf)> {
     entries
         .into_iter()
         .map(|(entry, _)| {
-            let target = dest_dir.join(entry.name());
+            let target = join_path(dest_dir, entry.name(), remote_dest);
             (entry, target)
         })
         .collect()
 }
 
 impl FileTransferActivity {
+    /// Whether the active tab's pane is a remote filesystem
+    pub(crate) fn is_fs_pane_remote(&self) -> bool {
+        !self.is_local_tab() || self.host_bridge_is_remote()
+    }
+
+    /// Whether the host-bridge pane is a remote filesystem rather than the local host
+    pub(crate) fn host_bridge_is_remote(&self) -> bool {
+        !self.browser.local_pane().fs.is_localhost()
+    }
+
     /// Get local file entry
     pub(crate) fn get_local_selected_entries(&mut self) -> SelectedFile {
         self.get_selected_files(&Id::ExplorerHostBridge)
@@ -158,7 +171,9 @@ impl FileTransferActivity {
     ) where
         F: FnMut(&mut Self, File, &Path),
     {
-        for (entry, target) in retarget_queue(entries, dest_dir) {
+        // The queue is applied on the active pane's filesystem
+        let remote_dest = self.is_fs_pane_remote();
+        for (entry, target) in retarget_queue(entries, dest_dir, remote_dest) {
             op(self, entry, &target);
         }
         self.clear_queue();
@@ -263,13 +278,24 @@ mod test {
 
         for dest_dir in [PathBuf::from("backup"), Path::new("/").join("typed")] {
             assert_eq!(
-                retarget_queue(entries.clone(), &dest_dir),
+                retarget_queue(entries.clone(), &dest_dir, false),
                 vec![
                     (file.clone(), dest_dir.join("a.txt")),
                     (dir.clone(), dest_dir.join("dir")),
                 ]
             );
         }
+    }
+
+    #[test]
+    fn should_retarget_queued_entries_to_remote_dest_dir_with_forward_slashes() {
+        let file = make_fsentry("/src/a.txt", false);
+        let entries = vec![(file.clone(), PathBuf::from("/queued/a.txt"))];
+
+        let targets = retarget_queue(entries, Path::new("/home/user/tmp"), true);
+
+        // compared as string: `Path` equality ignores the separator on Windows
+        assert_eq!(targets[0].1.to_str().unwrap(), "/home/user/tmp/a.txt");
     }
 
     #[test]
@@ -289,7 +315,7 @@ mod test {
             (file, queued.path().join("a.txt")),
             (dir, queued.path().join("dir")),
         ];
-        for (entry, target) in retarget_queue(entries, typed.path()) {
+        for (entry, target) in retarget_queue(entries, typed.path(), false) {
             fs.copy(&entry, &target).unwrap();
         }
 

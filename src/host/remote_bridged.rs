@@ -13,7 +13,7 @@ use remotefs::{File, RemoteError, RemoteErrorType, RemoteFs};
 
 use self::temp_mapped_file::TempMappedFile;
 use super::{HostBridge, HostError, HostErrorType, HostReader, HostResult, HostWriter};
-use crate::utils::path::normalize;
+use crate::utils::path::{join_remote, normalize};
 
 struct WriteStreamOp {
     path: PathBuf,
@@ -51,7 +51,7 @@ fn resolve_remote_path(wrkdir: &Path, target: &Path) -> HostResult<PathBuf> {
     let resolved = if remotefs::path::ensure_absolute(target).is_ok() {
         target.to_path_buf()
     } else {
-        wrkdir.join(target)
+        join_remote(wrkdir, target)
     };
     remotefs::path::ensure_absolute(&resolved).map_err(HostError::from)?;
     Ok(resolved)

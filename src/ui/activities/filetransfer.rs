@@ -40,6 +40,7 @@ use crate::filetransfer::{
 use crate::host::RemoteBridged;
 use crate::system::config_client::ConfigClient;
 use crate::system::watcher::FsWatcher;
+use crate::utils::path::join_path;
 
 // -- components
 
@@ -364,7 +365,11 @@ impl FileTransferActivity {
             // name, so the queued entry holds the full target path (not just the dir).
             let mut dest = self.browser.other_explorer_no_found().wrkdir.clone();
             if let Some(name) = src.file_name() {
-                dest.push(name);
+                dest = join_path(
+                    &dest,
+                    name,
+                    self.is_local_tab() || self.host_bridge_is_remote(),
+                );
             }
             self.browser.explorer_mut().enqueue(&src, &dest);
         }
@@ -375,7 +380,8 @@ impl FileTransferActivity {
 
     fn enqueue_all(&mut self) {
         let dest = self.browser.other_explorer_no_found().wrkdir.clone();
-        self.browser.explorer_mut().enqueue_all(&dest);
+        let remote_dest = self.is_local_tab() || self.host_bridge_is_remote();
+        self.browser.explorer_mut().enqueue_all(&dest, remote_dest);
         self.reload_browser_file_list();
         self.refresh_host_bridge_transfer_queue();
         self.refresh_remote_transfer_queue();
