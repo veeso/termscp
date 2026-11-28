@@ -10,6 +10,7 @@ use super::{
     TransferPayload, retarget_queue,
 };
 use crate::host::HostBridge;
+use crate::utils::path::{join_path, join_remote};
 
 enum GetFileToReplaceResult {
     Replace(Vec<(File, PathBuf)>),
@@ -63,7 +64,8 @@ impl FileTransferActivity {
         let wrkdir: PathBuf = self.remote().wrkdir.clone();
         match self.get_local_selected_entries() {
             SelectedFile::One(entry) => {
-                let file_to_check = Self::file_to_check(&entry, opts.save_as.as_ref());
+                let file_to_check =
+                    Self::transfer_destination(&wrkdir, &entry, opts.save_as.as_deref(), true);
                 if self.config().get_prompt_on_file_replace()
                     && self.file_exists(file_to_check.as_path(), false)
                     && !self
@@ -88,7 +90,7 @@ impl FileTransferActivity {
             SelectedFile::Many(entries) => {
                 // With a typed name, every marked file goes into that folder under its own name
                 let entries = match opts.save_as {
-                    Some(save_as) => retarget_queue(entries, &wrkdir.join(save_as)),
+                    Some(save_as) => retarget_queue(entries, &join_remote(&wrkdir, save_as), true),
                     None => entries,
                 };
                 // Iter files
@@ -123,7 +125,12 @@ impl FileTransferActivity {
         let wrkdir: PathBuf = self.host_bridge().wrkdir.clone();
         match self.get_remote_selected_entries() {
             SelectedFile::One(entry) => {
-                let file_to_check = Self::file_to_check(&entry, opts.save_as.as_ref());
+                let file_to_check = Self::transfer_destination(
+                    &wrkdir,
+                    &entry,
+                    opts.save_as.as_deref(),
+                    self.host_bridge_is_remote(),
+                );
                 if self.config().get_prompt_on_file_replace()
                     && self.file_exists(file_to_check.as_path(), true)
                     && !self
@@ -147,7 +154,14 @@ impl FileTransferActivity {
             SelectedFile::Many(entries) => {
                 // With a typed name, every marked file goes into that folder under its own name
                 let entries = match opts.save_as {
-                    Some(save_as) => retarget_queue(entries, &wrkdir.join(save_as)),
+                    Some(save_as) => {
+                        let remote_dest = self.host_bridge_is_remote();
+                        retarget_queue(
+                            entries,
+                            &join_path(&wrkdir, save_as, remote_dest),
+                            remote_dest,
+                        )
+                    }
                     None => entries,
                 };
                 let TransferFilesWithOverwritesResult::FilesToTransfer(entries) = self
@@ -276,14 +290,6 @@ impl FileTransferActivity {
         }
 
         GetFileToReplaceResult::Replace(files_to_replace)
-    }
-
-    /// Get file to check for path
-    pub(crate) fn file_to_check(e: &File, alt: Option<&String>) -> PathBuf {
-        match alt {
-            Some(s) => PathBuf::from(s),
-            None => PathBuf::from(e.name()),
-        }
     }
 
     /// Get the files to transfer with overwrites.

@@ -2,7 +2,10 @@
 //!
 //! Path related utilities
 
+use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
+
+use typed_path::{TypedPath, TypedPathBuf};
 
 /// Absolutize target path if relative.
 /// For example:
@@ -21,6 +24,48 @@ pub fn absolutize(wrkdir: &Path, target: &Path) -> PathBuf {
         }
     };
     normalize(&raw)
+}
+
+/// Interprets remote roots using the same syntax as the protocol backends.
+fn remote_path(path: &Path) -> TypedPath<'_> {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    if !bytes.starts_with(b"/") && remotefs::path::ensure_absolute(path).is_ok() {
+        TypedPath::windows(bytes)
+    } else {
+        TypedPath::unix(bytes)
+    }
+}
+
+fn into_os_path(path: TypedPathBuf) -> PathBuf {
+    // SAFETY: All components come from OsStr::as_encoded_bytes on this platform.
+    // Joining and normalizing only remove components or insert ASCII separators.
+    unsafe { OsString::from_encoded_bytes_unchecked(path.into_vec()) }.into()
+}
+
+/// Absolutizes a remote path and resolves dot components within its root.
+pub fn absolutize_remote(wrkdir: &Path, target: &Path) -> PathBuf {
+    let joined = join_remote(wrkdir, target);
+    into_os_path(remote_path(&joined).normalize())
+}
+
+/// Joins remote paths using the base's syntax. An absolute target replaces the base.
+pub fn join_remote(base: &Path, name: impl AsRef<Path>) -> PathBuf {
+    let name = name.as_ref();
+    if remotefs::path::ensure_absolute(name).is_ok() {
+        return name.to_path_buf();
+    }
+    into_os_path(remote_path(base).join(name.as_os_str().as_encoded_bytes()))
+}
+
+/// Join `name` to `base`, which lives on a remote filesystem when `remote` is true.
+///
+/// Remote paths are joined with [`join_remote`], local ones with [`Path::join`].
+pub fn join_path(base: &Path, name: impl AsRef<Path>, remote: bool) -> PathBuf {
+    if remote {
+        join_remote(base, name)
+    } else {
+        base.join(name)
+    }
 }
 
 /// Normalize a path by resolving `.` and `..` components lexically
@@ -176,6 +221,90 @@ mod test {
                 .unwrap()
                 .as_path(),
             Path::new("foo/bar/chiedo.gif")
+        );
+    }
+
+    #[test]
+    fn join_remote_uses_forward_slash() {
+        // compared as strings: `Path` equality ignores the separator on Windows
+        let join = |base: &str, name: &str| -> String {
+            join_remote(Path::new(base), name)
+                .to_str()
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(
+            join("/home/user/tmp", "file.txt"),
+            "/home/user/tmp/file.txt"
+        );
+        assert_eq!(
+            join("/home/user/tmp/", "file.txt"),
+            "/home/user/tmp/file.txt"
+        );
+        assert_eq!(join("/", "file.txt"), "/file.txt");
+        assert_eq!(join("", "file.txt"), "file.txt");
+        assert_eq!(join("/home", "dir/file.txt"), "/home/dir/file.txt");
+        // like `Path::join`, an absolute name replaces the base
+        assert_eq!(join("/home", "/etc/hosts"), "/etc/hosts");
+    }
+
+    #[test]
+    fn absolutize_remote_uses_forward_slash() {
+        // compared as strings: `Path` equality ignores the separator on Windows
+        let abs = |wrkdir: &str, target: &str| -> String {
+            absolutize_remote(Path::new(wrkdir), Path::new(target))
+                .to_str()
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(abs("/home/omar", "readme.txt"), "/home/omar/readme.txt");
+        assert_eq!(abs("/home/omar", "/tmp/readme.txt"), "/tmp/readme.txt");
+        assert_eq!(abs("/home/omar", "docs/a/b"), "/home/omar/docs/a/b");
+        assert_eq!(abs("/home/omar", ".."), "/home");
+        assert_eq!(abs("/home/omar", "../docs"), "/home/docs");
+        assert_eq!(abs("/home/omar", "./docs/../src"), "/home/omar/src");
+        assert_eq!(abs("/home/omar/", "docs"), "/home/omar/docs");
+        assert_eq!(abs("/home/omar", "/tmp//a/./b/"), "/tmp/a/b");
+        assert_eq!(abs("/", "docs"), "/docs");
+        assert_eq!(abs("/home", "../../.."), "/");
+        assert_eq!(abs("/home/omar", "."), "/home/omar");
+    }
+
+    #[test]
+    fn remote_windows_roots() {
+        for (root, file) in [
+            (r"C:\", r"C:\logs"),
+            (r"\\host\share", r"\\host\share\logs"),
+        ] {
+            assert_eq!(join_remote(Path::new("/cwd"), file).as_os_str(), file);
+            assert_eq!(
+                absolutize_remote(Path::new("/cwd"), Path::new(file)).as_os_str(),
+                file
+            );
+            assert_eq!(
+                absolutize_remote(Path::new(root), Path::new(r"..\..\logs")).as_os_str(),
+                file
+            );
+        }
+        assert_eq!(
+            absolutize_remote(Path::new("/cwd"), Path::new(r"a\b")).as_os_str(),
+            r"/cwd/a\b"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remote_paths_preserve_non_utf8() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let base = Path::new(OsStr::from_bytes(b"/home/\xff"));
+        let name = Path::new(OsStr::from_bytes(b"a\xfe"));
+        let expected = OsStr::from_bytes(b"/home/\xff/a\xfe");
+        assert_eq!(join_remote(base, name).as_os_str(), expected);
+        assert_eq!(
+            absolutize_remote(base, Path::new(OsStr::from_bytes(b"old/../a\xfe"))).as_os_str(),
+            expected
         );
     }
 

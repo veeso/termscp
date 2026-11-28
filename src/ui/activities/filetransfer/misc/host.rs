@@ -36,7 +36,12 @@ impl FileTransferActivity {
 
     /// Convert a path to absolute according to the current tab's pane explorer
     pub(in crate::ui::activities::filetransfer) fn pane_to_abs_path(&self, path: &Path) -> PathBuf {
-        path::absolutize(self.browser.fs_pane().explorer.wrkdir.as_path(), path)
+        let wrkdir = self.browser.fs_pane().explorer.wrkdir.as_path();
+        if self.is_fs_pane_remote() {
+            path::absolutize_remote(wrkdir, path)
+        } else {
+            path::absolutize(wrkdir, path)
+        }
     }
 
     /// Get remote hostname

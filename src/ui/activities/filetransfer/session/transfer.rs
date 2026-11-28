@@ -13,6 +13,7 @@ use thiserror::Error;
 use crate::host::{HostError, HostReader, HostWriter};
 use crate::ui::activities::filetransfer::{FileTransferActivity, LogLevel};
 use crate::utils::fmt::fmt_millis;
+use crate::utils::path::join_path;
 
 /// Buffer size for remote I/O
 const BUFSIZE: usize = 65535;
@@ -121,6 +122,19 @@ fn selection_has_dirs(entries: &[(File, PathBuf)]) -> bool {
 }
 
 impl FileTransferActivity {
+    /// Builds the full target for a transfer or its overwrite check.
+    pub(in crate::ui::activities::filetransfer) fn transfer_destination(
+        directory: &Path,
+        entry: &File,
+        save_as: Option<&str>,
+        remote: bool,
+    ) -> PathBuf {
+        match save_as {
+            Some(name) => join_path(directory, name, remote),
+            None => join_path(directory, entry.name(), remote),
+        }
+    }
+
     /// Send fs entry to remote.
     /// If dst_name is Some, entry will be saved with a different name.
     /// If entry is a directory, this applies to directory only
@@ -170,12 +184,8 @@ impl FileTransferActivity {
         self.view();
         // Get remote path
         let file_name: String = file.name();
-        let mut remote_path: PathBuf = PathBuf::from(curr_remote_path);
-        let remote_file_name: PathBuf = match dst_name {
-            Some(s) => PathBuf::from(s.as_str()),
-            None => PathBuf::from(file_name.as_str()),
-        };
-        remote_path.push(remote_file_name);
+        let remote_path =
+            Self::transfer_destination(curr_remote_path, file, dst_name.as_deref(), true);
         // Send (counting is owned by `filetransfer_send_one` / `_with_stream`)
         let result = self.filetransfer_send_one(file, remote_path.as_path(), file_name);
         // Umount progress bar
@@ -191,8 +201,7 @@ impl FileTransferActivity {
         curr_remote_path: &Path,
         dst_name: Option<String>,
     ) -> Result<(), String> {
-        let mut dst = PathBuf::from(curr_remote_path);
-        dst.push(dst_name.unwrap_or_else(|| entry.name()));
+        let dst = Self::transfer_destination(curr_remote_path, entry, dst_name.as_deref(), true);
         self.filetransfer_send_transfer_queue(&[(entry.clone(), dst)])
     }
 
@@ -227,6 +236,9 @@ impl FileTransferActivity {
         let mut dirs = 0usize;
         let mut files = 0usize;
         let mut last_redraw = Instant::now();
+        // Uploads always write to the remote pane; downloads write to the host-bridge pane,
+        // which is a remote filesystem too unless it's the local host.
+        let dst_is_remote = !remote_side || self.host_bridge_is_remote();
         let mut stack: Vec<(File, PathBuf)> = entries.iter().rev().cloned().collect();
         while let Some((entry, dst)) = stack.pop() {
             if self.transfer.aborted() {
@@ -246,8 +258,7 @@ impl FileTransferActivity {
                 match listed {
                     Ok(children) => {
                         for child in children.into_iter().rev() {
-                            let mut child_dst = dst.clone();
-                            child_dst.push(child.name());
+                            let child_dst = join_path(&dst, child.name(), dst_is_remote);
                             stack.push((child, child_dst));
                         }
                     }
@@ -581,8 +592,12 @@ impl FileTransferActivity {
         host_path: &Path,
         dst_name: Option<String>,
     ) -> Result<(), String> {
-        let mut dst = PathBuf::from(host_path);
-        dst.push(dst_name.unwrap_or_else(|| entry.name()));
+        let dst = Self::transfer_destination(
+            host_path,
+            entry,
+            dst_name.as_deref(),
+            self.host_bridge_is_remote(),
+        );
         self.filetransfer_recv_transfer_queue(&[(entry.clone(), dst)])
     }
 
@@ -937,6 +952,22 @@ mod worklist_test {
             .mode(UnixPex::from(if is_dir { 0o755 } else { 0o644 }))
             .size(64);
         File::new(path, metadata)
+    }
+
+    #[test]
+    fn single_file_destination_uses_the_receiving_filesystem_separator() {
+        let entry = make_entry("file.txt", false);
+        let remote = FileTransferActivity::transfer_destination(
+            Path::new("/home/user/tmp"),
+            &entry,
+            None,
+            true,
+        );
+        assert_eq!(remote.as_os_str(), "/home/user/tmp/file.txt");
+
+        let local_dir = Path::new("downloads").join("tmp");
+        let local = FileTransferActivity::transfer_destination(&local_dir, &entry, None, false);
+        assert_eq!(local.as_os_str(), local_dir.join("file.txt").as_os_str());
     }
 
     #[test]

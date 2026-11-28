@@ -10,6 +10,7 @@ use super::{
     File, FileTransferActivity, LogLevel, SelectedFile, TransferOpts, TransferPayload,
     retarget_queue,
 };
+use crate::utils::path::join_path;
 
 impl FileTransferActivity {
     pub(crate) fn action_find_changedir(&mut self) {
@@ -43,7 +44,8 @@ impl FileTransferActivity {
         match self.get_found_selected_entries() {
             SelectedFile::One(entry) => {
                 if self.is_local_tab() {
-                    let file_to_check = Self::file_to_check(&entry, opts.save_as.as_ref());
+                    let file_to_check =
+                        Self::transfer_destination(&wrkdir, &entry, opts.save_as.as_deref(), true);
                     if self.config().get_prompt_on_file_replace()
                         && self.file_exists(file_to_check.as_path(), false)
                         && !self.should_replace_file(
@@ -64,7 +66,12 @@ impl FileTransferActivity {
                         );
                     }
                 } else {
-                    let file_to_check = Self::file_to_check(&entry, opts.save_as.as_ref());
+                    let file_to_check = Self::transfer_destination(
+                        &wrkdir,
+                        &entry,
+                        opts.save_as.as_deref(),
+                        self.host_bridge_is_remote(),
+                    );
                     if self.config().get_prompt_on_file_replace()
                         && self.file_exists(file_to_check.as_path(), true)
                         && !self.should_replace_file(
@@ -89,7 +96,14 @@ impl FileTransferActivity {
             SelectedFile::Many(entries) => {
                 // With a typed name, every marked file goes into that folder under its own name
                 let entries = match opts.save_as {
-                    Some(save_as) => retarget_queue(entries, &wrkdir.join(save_as)),
+                    Some(save_as) => {
+                        let remote_dest = self.is_local_tab() || self.host_bridge_is_remote();
+                        retarget_queue(
+                            entries,
+                            &join_path(&wrkdir, save_as, remote_dest),
+                            remote_dest,
+                        )
+                    }
                     None => entries,
                 };
                 // Iter files
